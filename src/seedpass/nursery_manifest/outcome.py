@@ -42,6 +42,7 @@ def issue(query, selection):
             continue
         result.append({'id':hit.record.key, 'lot':passport.lot,'origin':passport.origin,
                        'grams':grams, 'approval':passport.license,'test_valid_before':passport.tests_until,
+                       'edition_begin':hit.record.begin, 'edition_confirmed':hit.record.updated,
                        'passage':hit.passport_basis.get('quote','')})
     if not result:
         return Instruction.manual('refer-to-seed-bank', expired_or_incomplete=invalid)

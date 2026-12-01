@@ -46,3 +46,18 @@ class TestWorkflow(CaseData):
         self.assertEqual(summary['selected_rows'],2*len(worked['items']))
         self.assertEqual(summary['manual_decisions'],0)
         self.assertEqual(audit_receipt(worked)['unique_references'],len(worked['items']))
+
+    def test_expired_trial_falls_back_to_base_on_voucher(self):
+        trial = {'action':'upsert','id':'seed-11','at':10000,'record':{
+            'id':'seed-11','label':'Spring millet passport','group':'grain',
+            'text':'Millet spring lots can be dispatched after packet weighing. Retain the accession label.',
+            'roles':['grower'],'begin':10000,'until':11000,
+            'meta':{'origin':'East conservation plot','lot':'GM-14-T','viability_until':16500,
+                    'grams':260,'distribution':'local-grower','baseline':1.4,
+                    'permitted_use':['spring-nursery'],'release':'XG-13'}}}
+        self.desk.publish({'expected_cursor':1,'effective':10500,'patch':{'changes':[trial]}})
+        result = self.desk.decide(self.request,self.actor)
+        self.assertEqual(result['status'],self.demo['expected']['normal'])
+        first = next(item for item in result['items'] if item['id']=='seed-11')
+        self.assertEqual(first['edition_begin'],9600)
+        self.assertEqual(first['edition_confirmed'],9950)

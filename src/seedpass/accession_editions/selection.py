@@ -8,18 +8,28 @@ def merge_state(current, patch):
     versions = {(row['id'], row.get('begin', 0)):row for row in docs}
     if len(versions) < len(docs):
         quarantine_log.append('duplicate effective start within an accession')
-    denied = dict(current.get('withdrawn', {})) if 'records' not in patch else {}
+    denied = dict(current.get('withdrawn', {}))
+    pending = []
     for event in rows(patch.get('changes', []), 'edition changes'):
         try:
             change = Mutation.decode(event)
-            if change.action == 'withdraw':
-                denied[change.key] = max(change.recorded, denied.get(change.key, 0))
-            else:
-                point = change.raw.get('begin', 0)
-                original = versions.get((change.key, point))
-                if original and change.recorded <= original.get('updated', point):
-                    raise InputError('older record revision')
-                versions[(change.key, point)] = change.raw
+        except InputError as problem:
+            quarantine_log.append(str(problem))
+            continue
+        if change.action == 'withdraw':
+            denied[change.key] = max(change.recorded, denied.get(change.key, 0))
+        else:
+            pending.append(change)
+    for change in pending:
+        try:
+            stop = denied.get(change.key)
+            if stop is not None and change.recorded <= stop:
+                raise InputError(f'{change.key}: record predates withdrawal')
+            point = change.raw.get('begin', 0)
+            original = versions.get((change.key, point))
+            if original and change.recorded <= original.get('updated', point):
+                raise InputError('older record revision')
+            versions[(change.key, point)] = change.raw
         except InputError as problem:
             quarantine_log.append(str(problem))
     ledger = sorted(versions.values(), key=lambda row:(row['id'], row.get('begin', 0)))
@@ -36,11 +46,11 @@ def choose_source(frame, query):
     chosen = []
     overlaps = 0
     for key in sorted(groups):
-        editions = sorted(groups[key], key=lambda item:(item.begin, item.updated), reverse=True)
-        overlaps += sum(live(version, query.at) for version in editions) > 1
-        latest = editions[0]
-        if not live(latest, query.at):
+        active = [version for version in groups[key] if live(version, query.at)]
+        overlaps += len(active) > 1
+        if not active:
             continue
+        latest = max(active, key=lambda item:(item.updated, item.begin))
         stop = integer(revoked.get(key, 2**52), 'withdrawal')
         if latest.updated <= stop <= query.at:
             continue
